@@ -18,6 +18,42 @@ npm run demo
 
 Then open http://127.0.0.1:4173. The page calls `StablecoinLedger` with `FakePriceOracle` and `FakeChainClient`, so it works offline. Use the form or the four case buttons. A flagged deposit stays in the list and does not change the balance. Submitting the same hash again does not add money.
 
+## Architecture
+
+The test page does not compute balances. It sends the form to the demo server, and the server calls the ledger. The ledger owns the rules.
+
+```mermaid
+flowchart TD
+  reviewer[Reviewer] --> page[Test page]
+  page --> server[Demo server]
+  server --> ledger[StablecoinLedger]
+  ledger --> chain[ChainClient.isFinal]
+  ledger --> oracle[PriceOracle.getPrice]
+  chain --> fakeChain[FakeChainClient]
+  oracle --> fakeOracle[FakePriceOracle]
+  ledger --> deposits[Deposits by transaction hash]
+  ledger --> balances[Credited USD by plan]
+  server --> page
+```
+
+Deposit flow:
+
+```mermaid
+flowchart TD
+  start[recordDeposit] --> validate[Reject missing fields, zero, or negative amount]
+  validate --> seen{Hash already stored?}
+  seen -->|Same plan, amount, and price| replay[Return the existing record]
+  seen -->|Different plan, amount, or price| mismatch[Error, balance unchanged]
+  seen -->|New hash| final{ChainClient says final?}
+  final -->|No| rejectFinal[Reject and do not store]
+  final -->|Yes| price[Read oracle price and compute amount times reported price]
+  price --> peg{Reported price outside 0.99 to 1.01?}
+  peg -->|Yes| flag[Store as FLAGGED, do not add to balance]
+  peg -->|No| credit[Store as CREDITED and add USD value to the plan balance]
+```
+
+`getBalance(planId)` returns only the credited total for that plan. A real Chainlink feed or chain client can replace the fakes by implementing the same interfaces. The ledger code does not change.
+
 ## Plug in
 
 ```ts
