@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StablecoinLedger test page</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #1c1917;
+        --muted: #57534e;
+        --line: #d6d3d1;
+        --bg: #fafaf9;
+        --card: #ffffff;
+        --ok: #166534;
+        --ok-bg: #dcfce7;
+        --flag: #9a3412;
+        --flag-bg: #ffedd5;
+        --err: #991b1b;
+        --err-bg: #fee2e2;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      main {
+        max-width: 880px;
+        margin: 0 auto;
+        padding: 32px 20px 48px;
+      }
+      h1 { margin: 0 0 8px; font-size: 1.8rem; }
+      p.lead { margin: 0 0 24px; color: var(--muted); }
+      section {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 20px;
+        margin-bottom: 16px;
+      }
+      h2 { margin: 0 0 12px; font-size: 1.1rem; }
+      form {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 0.95rem;
+      }
+      input {
+        font: inherit;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+      .actions, .presets {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 12px;
+        border-radius: 8px;
+        border: 1px solid #44403c;
+        background: #1c1917;
+        color: white;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: white;
+        color: var(--ink);
+      }
+      .balance {
+        font-size: 1.6rem;
+        margin: 0;
+      }
+      #result {
+        margin: 0;
+        white-space: pre-wrap;
+      }
+      #result.ok { color: var(--ok); }
+      #result.err { color: var(--err); }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.95rem;
+      }
+      th, td {
+        text-align: left;
+        padding: 8px 6px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        letter-spacing: 0.02em;
+      }
+      .badge.credited { background: var(--ok-bg); color: var(--ok); }
+      .badge.flagged { background: var(--flag-bg); color: var(--flag); }
+      .empty { color: var(--muted); margin: 0; }
+      @media (max-width: 640px) {
+        form { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>StablecoinLedger test page</h1>
+      <p class="lead">
+        This page calls the existing ledger with a fake price oracle and a fake chain client.
+        No Chainlink or Alchemy requests are made.
+      </p>
+
+      <section>
+        <h2>Deposit</h2>
+        <form id="deposit-form">
+          <label>Plan id
+            <input id="planId" name="planId" value="plan-a" autocomplete="off" />
+          </label>
+          <label>Token amount
+            <input id="amount" name="amount" value="100" autocomplete="off" />
+          </label>
+          <label>Transaction hash
+            <input id="txHash" name="txHash" value="0xabc" autocomplete="off" />
+          </label>
+          <label>Reported USD price
+            <input id="reportedPriceUsd" name="reportedPriceUsd" value="1.00" autocomplete="off" />
+          </label>
+        </form>
+        <div class="actions">
+          <button type="submit" form="deposit-form" id="deposit">Deposit</button>
+          <button type="button" class="secondary" id="reset">Reset ledger</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Case buttons</h2>
+        <div class="presets">
+          <button type="button" data-case="normal">Normal deposit 100 at 1.00</button>
+          <button type="button" data-case="duplicate">Same hash twice</button>
+          <button type="button" data-case="flagged">Price 0.95</button>
+          <button type="button" data-case="zero">Amount 0</button>
+          <button type="button" data-case="negative">Amount -5</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Selected plan balance</h2>
+        <p class="balance" id="balance">$0.000000</p>
+      </section>
+
+      <section>
+        <h2>Last result</h2>
+        <p id="result">No deposit recorded yet.</p>
+      </section>
+
+      <section>
+        <h2>Deposits</h2>
+        <p class="empty" id="empty">No deposits for this plan.</p>
+        <table id="deposits" hidden>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Plan</th>
+              <th>Amount</th>
+              <th>Price</th>
+              <th>USD value</th>
+              <th>Hash</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+    </main>
+    <script>
+      const form = document.getElementById("deposit-form");
+      const planId = document.getElementById("planId");
+      const amount = document.getElementById("amount");
+      const txHash = document.getElementById("txHash");
+      const reportedPriceUsd = document.getElementById("reportedPriceUsd");
+      const balance = document.getElementById("balance");
+      const result = document.getElementById("result");
+      const empty = document.getElementById("empty");
+      const table = document.getElementById("deposits");
+      const tbody = table.querySelector("tbody");
+
+      function fields() {
+        return {
+          planId: planId.value,
+          amount: amount.value,
+          txHash: txHash.value,
+          reportedPriceUsd: reportedPriceUsd.value,
+        };
+      }
+
+      function setFields(next) {
+        planId.value = next.planId;
+        amount.value = next.amount;
+        txHash.value = next.txHash;
+        reportedPriceUsd.value = next.reportedPriceUsd;
+      }
+
+      function render(view) {
+        balance.textContent = "$" + view.balanceUsd;
+        tbody.replaceChildren();
+        if (view.deposits.length === 0) {
+          empty.hidden = false;
+          table.hidden = true;
+          return;
+        }
+        empty.hidden = true;
+        table.hidden = false;
+        for (const deposit of view.deposits) {
+          const row = document.createElement("tr");
+          const status = document.createElement("td");
+          const badge = document.createElement("span");
+          badge.className = "badge " + deposit.status.toLowerCase();
+          badge.textContent = deposit.status === "CREDITED" ? "Credited" : "Flagged";
+          status.appendChild(badge);
+          row.append(
+            status,
+            cell(deposit.planId),
+            cell(deposit.amount),
+            cell(deposit.reportedPriceUsd),
+            cell("$" + deposit.usdValue),
+            cell(deposit.txHash),
+          );
+          tbody.appendChild(row);
+        }
+      }
+
+      function cell(text) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        return td;
+      }
+
+      function showResult(ok, message) {
+        result.textContent = message;
+        result.className = ok ? "ok" : "err";
+      }
+
+      async function refresh() {
+        const response = await fetch("/api/state?planId=" + encodeURIComponent(planId.value));
+        const data = await response.json();
+        render(data.view);
+      }
+
+      async function submitDeposit(payload) {
+        const response = await fetch("/api/deposit", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json();
+        render(data.view);
+        showResult(data.ok, data.message);
+        return data;
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        await submitDeposit(fields());
+      });
+
+      planId.addEventListener("change", refresh);
+
+      document.getElementById("reset").addEventListener("click", async () => {
+        const response = await fetch("/api/reset", { method: "POST" });
+        const data = await response.json();
+        render(data.view);
+        showResult(true, data.message);
+      });
+
+      document.querySelectorAll("[data-case]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const kind = button.getAttribute("data-case");
+          if (kind === "normal") {
+            setFields({ planId: "plan-a", amount: "100", txHash: "0xnormal", reportedPriceUsd: "1.00" });
+            await submitDeposit(fields());
+            return;
+          }
+          if (kind === "duplicate") {
+            setFields({ planId: "plan-a", amount: "100", txHash: "0xnormal", reportedPriceUsd: "1.00" });
+            await submitDeposit(fields());
+            await submitDeposit(fields());
+            return;
+          }
+          if (kind === "flagged") {
+            setFields({ planId: "plan-a", amount: "50", txHash: "0xflag", reportedPriceUsd: "0.95" });
+            await submitDeposit(fields());
+            return;
+          }
+          if (kind === "zero") {
+            setFields({ planId: "plan-a", amount: "0", txHash: "0xzero", reportedPriceUsd: "1.00" });
+            await submitDeposit(fields());
+            return;
+          }
+          if (kind === "negative") {
+            setFields({ planId: "plan-a", amount: "-5", txHash: "0xneg", reportedPriceUsd: "1.00" });
+            await submitDeposit(fields());
+          }
+        });
+      });
+
+      refresh();
+    </script>
+  </body>
+</html>
