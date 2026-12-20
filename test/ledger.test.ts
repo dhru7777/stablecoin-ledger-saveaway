@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   DuplicateHashMismatchError,
-  FakeChainClient,
+  DummyChainClient,
   FakePriceOracle,
   InvalidAmountError,
   StablecoinLedger,
@@ -16,7 +16,7 @@ function createLedger(overrides?: {
 }): StablecoinLedger {
   return new StablecoinLedger({
     priceOracle: overrides?.priceOracle ?? new FakePriceOracle("1.00"),
-    chainClient: overrides?.chainClient ?? new FakeChainClient(true),
+    chainClient: overrides?.chainClient ?? new DummyChainClient(true),
   });
 }
 
@@ -216,7 +216,7 @@ test("constructor dependencies can be swapped without changing ledger code", asy
 });
 
 test("a non-final transaction is not recorded", async () => {
-  const ledger = createLedger({ chainClient: new FakeChainClient(false) });
+  const ledger = createLedger({ chainClient: new DummyChainClient(false) });
   await assert.rejects(
     () =>
       ledger.recordDeposit({

@@ -13,8 +13,8 @@ export class FakePriceOracle implements PriceOracle {
   }
 }
 
-/** Fixed finality for tests and local wiring. Makes no network calls. */
-export class FakeChainClient implements ChainClient {
+/** Dummy chain for tests and local wiring. Makes no network calls. */
+export class DummyChainClient implements ChainClient {
   private readonly final: boolean;
 
   constructor(final = true) {

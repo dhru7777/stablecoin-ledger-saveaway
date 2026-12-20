@@ -40,7 +40,7 @@ export interface PriceOracle {
 }
 
 /**
- * Replace the fake with a real RPC/client without changing ledger code.
+ * Replace the dummy chain with a real RPC/client without changing ledger code.
  * `isFinal` is true when the hash is confirmed enough to credit.
  */
 export interface ChainClient {

@@ -1,6 +1,6 @@
 import {
   DuplicateHashMismatchError,
-  FakeChainClient,
+  DummyChainClient,
   FakePriceOracle,
   InvalidAmountError,
   LedgerError,
@@ -115,7 +115,7 @@ export class DemoSession {
 function createLedger(): StablecoinLedger {
   return new StablecoinLedger({
     priceOracle: new FakePriceOracle("1.00"),
-    chainClient: new FakeChainClient(true),
+    chainClient: new DummyChainClient(true),
   });
 }
 

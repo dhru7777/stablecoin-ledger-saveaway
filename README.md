@@ -44,7 +44,7 @@ A third issue is arithmetic. Dollar amounts stored as JavaScript numbers pick up
 - **USD value is amount times the reported price.** `100` USDC at `1.00` credits `$100`. The oracle price is fetched and stored on the record so a later policy can compare the two.
 - **Integer base units.** USDC and USD use 6 decimals. Amounts and prices arrive as decimal strings. The ledger never uses floating-point math.
 - **Reject amounts that cannot fund a plan.** Zero and negative amounts are rejected. A hash that `ChainClient.isFinal` reports as not final is rejected and not stored.
-- **Price and chain checks are replaceable.** `PriceOracle` and `ChainClient` are constructor dependencies. The demo uses fakes that never call a network. A Chainlink feed or a real chain client can implement the same interfaces.
+- **Price and chain checks are replaceable.** `PriceOracle` and `ChainClient` are constructor dependencies. The demo uses a fixed price and a dummy chain. Neither calls a network. A Chainlink feed or a real chain client can implement the same interfaces.
 
 ## What nearby products solve
 
@@ -73,7 +73,7 @@ flowchart TD
   server --> ledger[StablecoinLedger]
   ledger --> chain[ChainClient.isFinal]
   ledger --> oracle[PriceOracle.getPrice]
-  chain --> fakeChain[FakeChainClient]
+  chain --> dummyChain[Dummy chain]
   oracle --> fakeOracle[FakePriceOracle]
   ledger --> deposits[Deposits by transaction hash]
   ledger --> balances[Credited USD by plan]
@@ -116,7 +116,7 @@ flowchart TD
 | `src/ledger.ts` | `StablecoinLedger`: record a deposit, enforce idempotency, credit or flag |
 | `src/money.ts` | Decimal-string parsing and integer USD math, 6 decimals |
 | `src/types.ts` | `PriceOracle`, `ChainClient`, deposit input and record |
-| `src/fakes.ts` | Offline oracle and chain client for tests and the demo |
+| `src/fakes.ts` | Fixed price oracle and dummy chain for tests and the demo |
 | `src/errors.ts` | Typed errors for bad amounts, prices, duplicate hashes, and unfinished transactions |
 | `demo/` | Reviewer page and a small HTTP server around the same ledger |
 | `test/` | Unit tests for money math, ledger rules, and the demo API |
@@ -135,7 +135,7 @@ Requires Node 22+ (`node --experimental-strip-types`). Tests run with no install
 npm run demo
 ```
 
-Then open http://127.0.0.1:4173. The page calls `StablecoinLedger` with `FakePriceOracle` and `FakeChainClient`, so it works offline.
+Then open http://127.0.0.1:4173. The page calls `StablecoinLedger` with a fixed price and a dummy chain, so it works offline.
 
 The case buttons cover the four checks from the brief, plus a negative amount:
 
@@ -162,14 +162,14 @@ A flagged deposit stays in the list. Submitting the same hash again does not add
 
 ```ts
 import {
-  FakeChainClient,
+  DummyChainClient,
   FakePriceOracle,
   StablecoinLedger,
 } from "./src/index.ts";
 
 const ledger = new StablecoinLedger({
   priceOracle: new FakePriceOracle("1.00"),
-  chainClient: new FakeChainClient(true),
+  chainClient: new DummyChainClient(true),
 });
 
 await ledger.recordDeposit({
@@ -182,7 +182,7 @@ await ledger.recordDeposit({
 ledger.getBalance("plan-a"); // 100_000_000n  ($100.000000)
 ```
 
-`PriceOracle.getPrice(token)` and `ChainClient.isFinal(txHash)` are constructor dependencies. The fakes in this package return fixed values and never call a network.
+`PriceOracle.getPrice(token)` and `ChainClient.isFinal(txHash)` are constructor dependencies. The fixed price and the dummy chain return set values and never call a network.
 
 ## Rules
 
@@ -205,7 +205,7 @@ ledger.getBalance("plan-a"); // 100_000_000n  ($100.000000)
 
 ## Left out, and why
 
-- **Real chains.** The brief asks for injectable interfaces and fakes. Wiring Base RPC or confirmations would hide the ledger rules behind network setup.
+- **Real chains.** The brief asks for injectable interfaces and a dummy chain. Wiring Base RPC or confirmations would hide the ledger rules behind network setup.
 - **Persistence.** An in-memory map is enough to show credit, flag, and idempotency. A database would add schema and migration work without changing the rules under test.
 - **Concurrent duplicate webhooks.** Two in-flight `recordDeposit` calls with the same hash could both miss the map and both write. A production store would need a unique constraint or a lock. This take-home keeps the happy-path idempotency check and documents the race.
 - **The rest of SaveAway.** Plans, bank transfers, friend contributions, merchant delivery, and the Huntington wallet are the live product. This repository records a USDC deposit against a plan id.
