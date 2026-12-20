@@ -1,31 +1,8 @@
 # StablecoinLedger
 
-SaveAway lets a person pick a purchase, fund a plan toward it, and buy the item after the plan is paid for. The live product funds that plan from a bank account into an FDIC-insured wallet. SaveAway has said it is developing USDC rails so a plan can also be funded from a crypto wallet or exchange.
+SaveAway lets a person pick a purchase, fund a plan toward it, and buy the item after the plan is paid for. The live product funds that plan from a bank account into an FDIC-insured wallet. SaveAway could potentially plan developing USDC rails so a plan can also be funded from a crypto wallet or exchange.
 
 This repository is the ledger for that USDC path. It records a deposit against a plan, credits the USD value when the reported price is inside a 1% band around $1.00, and treats a transaction hash as the idempotency key. The test page calls this ledger. The ledger owns the rules.
-
-- Product: [saveaway.net](https://saveaway.net/)
-- How the live plan works: [saveaway.net/howItWorks](https://saveaway.net/howItWorks)
-
-## The product
-
-A SaveAway plan is save-then-buy:
-
-1. The person picks an item and a due date.
-2. They fund the plan on a weekly or monthly schedule. Friends can chip in.
-3. When the funded balance covers the item, the purchase is delivered.
-
-The wallet today is held at Huntington Bank. This ledger is the piece that would sit under a USDC deposit: one transfer, one plan, one credited dollar amount.
-
-```text
-Pick an item
-→ open a plan
-→ fund the plan
-→ balance covers the goal
-→ purchase is delivered
-```
-
-This take-home covers the funding step for a USDC deposit. It does not create plans, move bank money, or deliver a purchase.
 
 ## The problem
 
@@ -45,22 +22,6 @@ A third issue is arithmetic. Dollar amounts stored as JavaScript numbers pick up
 - **Integer base units.** USDC and USD use 6 decimals. Amounts and prices arrive as decimal strings. The ledger never uses floating-point math.
 - **Reject amounts that cannot fund a plan.** Zero and negative amounts are rejected. A hash that `ChainClient.isFinal` reports as not final is rejected and not stored.
 - **Price and chain checks are replaceable.** `PriceOracle` and `ChainClient` are constructor dependencies. The demo uses a fixed price and a dummy chain. Neither calls a network. A Chainlink feed or a real chain client can implement the same interfaces.
-
-## What nearby products solve
-
-These products sit next to SaveAway. Each one solves a different money problem. This ledger solves the deposit-accounting problem under a USDC-funded plan.
-
-| Product | What it solves | What happens to the purchase |
-|---|---|---|
-| **SaveAway** | Fund a specific item over time, with friends able to contribute, then buy it debt-free | Delivered after the plan is funded |
-| **Affirm, Klarna, Afterpay** | Split a purchase into installments | Handed over at checkout, then repaid |
-| **Layaway** | Pay a store over time while the store holds the item | Released after the last payment |
-| **Qapital, Digit** | Move small amounts into savings goals | Stays as savings. The app does not buy the item |
-| **Bank savings buckets** | Hold cash toward a goal inside a bank account | The person spends it later |
-| **USDC wallets and exchanges** | Hold and send a dollar-pegged token | A transfer. No savings plan and no purchase |
-| **This ledger** | Credit a plan from one USDC deposit, once, and only near $1.00 | Records the funded amount. Delivery stays with SaveAway |
-
-Save-then-buy is the same job as layaway: pay first, receive the item after. Buy-now-pay-later does the reverse. Savings apps and bank buckets hold money without tying it to a merchant delivery. A USDC wallet can send the tokens. The ledger is what turns that transfer into a plan balance.
 
 ## Architecture
 
