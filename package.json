@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit",
     "demo": "node --experimental-strip-types demo/server.ts",
     "build": "npm test",
-    "start": "node --experimental-strip-types demo/server.ts"
+    "start": "node --experimental-strip-types server.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

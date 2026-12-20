@@ -1,7 +1,7 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DemoSession } from "./session.ts";
 
 const HOST = process.env.HOST ?? (process.env.PORT ? "0.0.0.0" : "127.0.0.1");
@@ -11,7 +11,7 @@ const MAX_BODY_BYTES = 8_192;
 
 const session = new DemoSession();
 
-const server = createServer(async (req, res) => {
+export const ledgerServer: Server = createServer(async (req, res) => {
   try {
     await handle(req, res);
   } catch (error) {
@@ -20,9 +20,16 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`Ledger test page: http://${HOST}:${PORT}`);
-});
+export function startLedgerServer(): void {
+  ledgerServer.listen(PORT, HOST, () => {
+    console.log(`Ledger test page: http://${HOST}:${PORT}`);
+  });
+}
+
+const entry = process.argv[1];
+if (entry && import.meta.url === pathToFileURL(entry).href) {
+  startLedgerServer();
+}
 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
