@@ -13,7 +13,9 @@
   "scripts": {
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "demo": "node --experimental-strip-types demo/server.ts"
+    "demo": "node --experimental-strip-types demo/server.ts",
+    "build": "npm test",
+    "start": "node --experimental-strip-types demo/server.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
