@@ -5,6 +5,7 @@ import {
   InvalidAmountError,
   LedgerError,
   StablecoinLedger,
+  TransactionNotFinalError,
   formatUnits,
   USD_DECIMALS,
 } from "../src/index.ts";
@@ -25,10 +26,19 @@ export interface LedgerView {
   deposits: DepositView[];
 }
 
+export type FlowState = "done" | "stopped" | "skipped";
+
+export interface FlowStep {
+  title: string;
+  detail: string;
+  state: FlowState;
+}
+
 export interface ActionResult {
   ok: boolean;
   message: string;
   view: LedgerView;
+  steps: FlowStep[];
 }
 
 /**
@@ -78,6 +88,7 @@ export class DemoSession {
         ok: true,
         message: describeSuccess(record, replayed, before, after),
         view,
+        steps: describeSuccessSteps(record, replayed, view.balanceUsd),
       };
     } catch (error) {
       const view = this.view(planId);
@@ -85,6 +96,7 @@ export class DemoSession {
         ok: false,
         message: describeError(error, view.balanceUsd),
         view,
+        steps: describeErrorSteps(error, view.balanceUsd),
       };
     }
   }
@@ -145,6 +157,168 @@ function describeSuccess(
     `Deposit credited $${credited} for ${record.amount} at price ${record.reportedPriceUsd}. ` +
     `Plan ${record.planId} balance is $${balance}.`
   );
+}
+
+function describeSuccessSteps(
+  record: DepositRecord,
+  replayed: boolean,
+  balanceUsd: string,
+): FlowStep[] {
+  const sent = sentSteps();
+  const amountChecked: FlowStep = {
+    title: "Amount checked",
+    detail: `Amount ${record.amount} is greater than zero.`,
+    state: "done",
+  };
+  if (replayed) {
+    return [
+      ...sent,
+      amountChecked,
+      {
+        title: "Hash checked for a repeat",
+        detail: `Hash ${record.txHash} was already recorded with the same plan, amount, and price. The ledger returned that existing deposit.`,
+        state: "done",
+      },
+      skipped("Dummy chain checked the hash", "A repeated hash is answered from the stored deposit, so the chain is not asked again."),
+      skipped("Price checked against the 1% peg", "A repeated hash keeps the price decision already stored on that deposit."),
+      skipped("USD value stored", "The USD value was stored when this hash was first recorded."),
+      {
+        title: "Balance left unchanged",
+        detail: `A repeat does not credit the plan again. Flagged deposits also stay out of the balance. The ledger balance for this plan is $${balanceUsd}.`,
+        state: "done",
+      },
+    ];
+  }
+
+  const pegDetail =
+    record.status === "FLAGGED"
+      ? `Reported price ${record.reportedPriceUsd} is outside 0.99 to 1.01, so the deposit is flagged.`
+      : `Reported price ${record.reportedPriceUsd} is inside 0.99 to 1.01, so the deposit can be credited.`;
+
+  return [
+    ...sent,
+    amountChecked,
+    {
+      title: "Hash checked for a repeat",
+      detail: `Hash ${record.txHash} was not already recorded.`,
+      state: "done",
+    },
+    {
+      title: "Dummy chain checked the hash",
+      detail: `The dummy chain reported hash ${record.txHash} as final.`,
+      state: "done",
+    },
+    {
+      title: "Price checked against the 1% peg",
+      detail: pegDetail,
+      state: "done",
+    },
+    {
+      title: "USD value stored",
+      detail: `The ledger stored USD value $${record.usdValue} for ${record.amount} at ${record.reportedPriceUsd}.`,
+      state: "done",
+    },
+    record.status === "FLAGGED"
+      ? {
+          title: "Flagged deposit kept out of the balance",
+          detail: `The flagged deposit stays in the list. The ledger balance for this plan is still $${balanceUsd}.`,
+          state: "done",
+        }
+      : {
+          title: "Credited deposit added to the balance",
+          detail: `The ledger added the stored USD value. The plan balance is $${balanceUsd}.`,
+          state: "done",
+        },
+  ];
+}
+
+function describeErrorSteps(error: unknown, balanceUsd: string): FlowStep[] {
+  const sent = sentSteps();
+  const unchanged = {
+    title: "Balance left unchanged",
+    detail: `The ledger did not store a deposit. The plan balance stays $${balanceUsd}.`,
+    state: "done" as const,
+  };
+
+  if (error instanceof InvalidAmountError) {
+    return [
+      ...sent,
+      {
+        title: "Amount checked",
+        detail: `${error.message}. Zero and negative amounts stop here.`,
+        state: "stopped",
+      },
+      skipped("Hash checked for a repeat", "The amount was rejected before the hash was checked."),
+      skipped("Dummy chain checked the hash", "The amount was rejected before the chain was asked."),
+      skipped("Price checked against the 1% peg", "The amount was rejected before the peg check."),
+      skipped("USD value stored", "Nothing was stored."),
+      unchanged,
+    ];
+  }
+
+  if (error instanceof DuplicateHashMismatchError) {
+    return [
+      ...sent,
+      {
+        title: "Hash checked for a repeat",
+        detail: `${error.message}. A repeat must use the same plan, amount, and price.`,
+        state: "stopped",
+      },
+      skipped("Dummy chain checked the hash", "The hash check stopped the deposit."),
+      skipped("Price checked against the 1% peg", "The hash check stopped the deposit."),
+      skipped("USD value stored", "Nothing new was stored."),
+      unchanged,
+    ];
+  }
+
+  if (error instanceof TransactionNotFinalError) {
+    return [
+      ...sent,
+      {
+        title: "Hash checked for a repeat",
+        detail: "This hash was not already recorded.",
+        state: "done",
+      },
+      {
+        title: "Dummy chain checked the hash",
+        detail: `${error.message}. A hash that is not final is not recorded.`,
+        state: "stopped",
+      },
+      skipped("Price checked against the 1% peg", "The chain check stopped the deposit."),
+      skipped("USD value stored", "Nothing was stored."),
+      unchanged,
+    ];
+  }
+
+  const reason = error instanceof Error ? error.message : "The deposit could not be recorded";
+  return [
+    ...sent,
+    {
+      title: "Ledger rejected the deposit",
+      detail: `${reason}. The later checks did not finish.`,
+      state: "stopped",
+    },
+    unchanged,
+  ];
+}
+
+function sentSteps(): FlowStep[] {
+  return [
+    {
+      title: "Page sent the deposit",
+      detail: "The page posted the plan, amount, hash, and reported price to the server.",
+      state: "done",
+    },
+    {
+      title: "Server called the ledger",
+      detail: "The server passed those fields to StablecoinLedger. The page does not calculate the balance.",
+      state: "done",
+    },
+  ];
+}
+
+function skipped(title: string, detail: string): FlowStep {
+  return { title, detail, state: "skipped" };
 }
 
 function describeError(error: unknown, balanceUsd: string): string {

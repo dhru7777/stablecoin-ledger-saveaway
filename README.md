@@ -96,7 +96,7 @@ Requires Node 22+ (`node --experimental-strip-types`). Tests run with no install
 npm run demo
 ```
 
-Then open http://127.0.0.1:4173. The page calls `StablecoinLedger` with a fixed price and a dummy chain, so it works offline.
+Then open http://127.0.0.1:4173. The page calls `StablecoinLedger` with a fixed price and a dummy chain, so it works offline. After each deposit, reset, or case button, the **What happened** section lists the background steps returned by the server: the page sent the deposit, the server called the ledger, the amount and hash were checked, the dummy chain checked the hash, the reported price was checked against the 1% peg, the USD value was stored, and a flagged deposit stayed out of the balance. The page does not compute the balance.
 
 The case buttons cover the four checks from the brief, plus a negative amount:
 
