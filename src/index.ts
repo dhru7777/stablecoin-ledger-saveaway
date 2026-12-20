@@ -1,5 +1,5 @@
 export { StablecoinLedger } from "./ledger.ts";
-export { FakeChainClient, FakePriceOracle } from "./fakes.ts";
+export { DummyChainClient, FakePriceOracle } from "./fakes.ts";
 export {
   DuplicateHashMismatchError,
   InvalidAmountError,
