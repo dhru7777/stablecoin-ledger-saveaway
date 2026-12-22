@@ -71,7 +71,7 @@ test("price 0.95 is flagged and does not change balance", async () => {
   });
 
   assert.equal(flagged.status, "FLAGGED");
-  assert.equal(flagged.usdValueUnits, 47_500_000n);
+  assert.equal(flagged.usdValueUnits, 50_000_000n);
   assert.equal(ledger.getBalance("plan-a"), 100_000_000n);
 });
 
@@ -119,7 +119,10 @@ test("negative amount is rejected", async () => {
 });
 
 test("prices of exactly 0.99 and 1.01 are accepted", async () => {
-  const ledger = createLedger();
+  const oraclePrices = ["0.99", "1.01"];
+  const ledger = createLedger({
+    priceOracle: { getPrice: async () => oraclePrices.shift()! },
+  });
 
   const low = await ledger.recordDeposit({
     planId: "plan-a",
@@ -229,4 +232,62 @@ test("a non-final transaction is not recorded", async () => {
   );
   assert.equal(ledger.getBalance("plan-a"), 0n);
   assert.equal(ledger.getDeposit("0xpending"), undefined);
+});
+
+const deposit100 = {
+  planId: "plan-a",
+  amount: "100",
+  txHash: "0xrace",
+  reportedPriceUsd: "1.00",
+};
+
+test("two concurrent copies of a webhook credit the deposit once", async () => {
+  const ledger = createLedger();
+  const [first, second] = await Promise.all([
+    ledger.recordDeposit(deposit100),
+    ledger.recordDeposit(deposit100),
+  ]);
+
+  assert.equal(second, first);
+  assert.equal(ledger.getBalance("plan-a"), 100_000_000n);
+});
+
+test("concurrent calls with the same hash and a different plan: one is rejected", async () => {
+  const ledger = createLedger();
+  const results = await Promise.allSettled([
+    ledger.recordDeposit(deposit100),
+    ledger.recordDeposit({ ...deposit100, planId: "plan-b" }),
+  ]);
+
+  const rejected = results.filter((r) => r.status === "rejected");
+  assert.equal(rejected.length, 1);
+  assert.ok(rejected[0]!.reason instanceof DuplicateHashMismatchError);
+  assert.equal(
+    ledger.getBalance("plan-a") + ledger.getBalance("plan-b"),
+    100_000_000n,
+  );
+});
+
+test("an off-peg oracle price is flagged even if the reported price is 1.00", async () => {
+  const ledger = createLedger({ priceOracle: new FakePriceOracle("0.95") });
+  const deposit = await ledger.recordDeposit(deposit100);
+
+  assert.equal(deposit.status, "FLAGGED");
+  assert.equal(ledger.getBalance("plan-a"), 0n);
+});
+
+test("reported and oracle prices may differ by 0.005 but no more", async () => {
+  const ledger = createLedger({ priceOracle: new FakePriceOracle("0.995") });
+
+  const atLimit = await ledger.recordDeposit(deposit100);
+  const pastLimit = await ledger.recordDeposit({
+    ...deposit100,
+    txHash: "0xgap",
+    reportedPriceUsd: "1.000001",
+  });
+
+  assert.equal(atLimit.status, "CREDITED");
+  assert.equal(atLimit.usdValueUnits, 99_500_000n);
+  assert.equal(pastLimit.status, "FLAGGED");
+  assert.equal(ledger.getBalance("plan-a"), 99_500_000n);
 });

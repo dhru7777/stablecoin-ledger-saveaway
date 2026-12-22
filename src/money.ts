@@ -64,6 +64,14 @@ export function usdValueFromAmountAndPrice(
   return (amountUnits * priceUnits) / ONE_USD;
 }
 
+/** Largest accepted gap between reported and oracle price: $0.005, inclusive. */
+export const MAX_PRICE_DIVERGENCE = 5_000n;
+
+export function pricesDiverge(a: bigint, b: bigint): boolean {
+  const gap = a > b ? a - b : b - a;
+  return gap > MAX_PRICE_DIVERGENCE;
+}
+
 export function isOutsidePegBand(priceUnits: bigint): boolean {
   return priceUnits < PEG_MIN || priceUnits > PEG_MAX;
 }

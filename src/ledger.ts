@@ -10,6 +10,7 @@ import {
   isOutsidePegBand,
   MoneyError,
   parseDecimalToUnits,
+  pricesDiverge,
   USDC_DECIMALS,
   USD_DECIMALS,
   usdValueFromAmountAndPrice,
@@ -81,11 +82,29 @@ export class StablecoinLedger {
     const oraclePriceUnits = this.parsePositivePrice(oraclePriceRaw);
     const oraclePriceUsd = formatUnits(oraclePriceUnits, USD_DECIMALS);
 
+    // Another call for this hash may have finished while we were awaiting.
+    // Nothing below awaits, so this check and the write happen as one step.
+    const recorded = this.depositsByHash.get(txHash);
+    if (recorded) {
+      this.assertSameDeposit(recorded, {
+        planId,
+        amountUnits,
+        reportedPriceUnits,
+      });
+      return recorded;
+    }
+
+    // The oracle price sets the value. The reported price is a cross-check.
     const usdValueUnits = usdValueFromAmountAndPrice(
       amountUnits,
-      reportedPriceUnits,
+      oraclePriceUnits,
     );
-    const status = isOutsidePegBand(reportedPriceUnits) ? "FLAGGED" : "CREDITED";
+    const status =
+      isOutsidePegBand(oraclePriceUnits) ||
+      isOutsidePegBand(reportedPriceUnits) ||
+      pricesDiverge(reportedPriceUnits, oraclePriceUnits)
+        ? "FLAGGED"
+        : "CREDITED";
 
     const record: DepositRecord = {
       planId,
