@@ -102,6 +102,43 @@
       .badge.credited { background: #fff; color: #111; }
       .badge.flagged { background: #111; color: #fff; }
       .empty { color: #333; margin: 0; font-size: 13px; }
+      .steps {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .steps li {
+        border: 1px solid #111;
+        padding: 8px;
+        margin-bottom: 6px;
+      }
+      .steps li:last-child { margin-bottom: 0; }
+      .step-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: baseline;
+      }
+      .step-title {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .step-detail {
+        margin: 4px 0 0;
+        font-size: 13px;
+      }
+      .step-state {
+        display: inline-block;
+        padding: 1px 6px;
+        border: 1px solid #111;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+      .step-state.stopped { background: #111; color: #fff; }
+      .step-state.skipped { background: #fff; color: #111; }
+      .steps li.skipped { color: #333; }
       @media (max-width: 640px) {
         form { grid-template-columns: 1fr; }
       }
@@ -155,6 +192,12 @@
       </section>
 
       <section>
+        <h2>What happened</h2>
+        <p class="empty" id="flow-empty">No action yet. Deposit, use a case button, or reset to see each background step.</p>
+        <ol class="steps" id="flow" hidden></ol>
+      </section>
+
+      <section>
         <h2>Deposits</h2>
         <p class="empty" id="empty">No deposits for this plan.</p>
         <table id="deposits" hidden>
@@ -183,6 +226,8 @@
       const empty = document.getElementById("empty");
       const table = document.getElementById("deposits");
       const tbody = table.querySelector("tbody");
+      const flowEmpty = document.getElementById("flow-empty");
+      const flow = document.getElementById("flow");
 
       function fields() {
         return {
@@ -240,6 +285,35 @@
         result.className = ok ? "ok" : "err";
       }
 
+      function showSteps(steps) {
+        flow.replaceChildren();
+        if (!steps || steps.length === 0) {
+          flowEmpty.hidden = false;
+          flow.hidden = true;
+          return;
+        }
+        flowEmpty.hidden = true;
+        flow.hidden = false;
+        for (const step of steps) {
+          const item = document.createElement("li");
+          item.className = step.state;
+          const head = document.createElement("div");
+          head.className = "step-head";
+          const title = document.createElement("p");
+          title.className = "step-title";
+          title.textContent = step.title;
+          const state = document.createElement("span");
+          state.className = "step-state " + step.state;
+          state.textContent = step.state;
+          head.append(title, state);
+          const detail = document.createElement("p");
+          detail.className = "step-detail";
+          detail.textContent = step.detail;
+          item.append(head, detail);
+          flow.appendChild(item);
+        }
+      }
+
       async function refresh() {
         const response = await fetch("/api/state?planId=" + encodeURIComponent(planId.value));
         const data = await response.json();
@@ -255,6 +329,7 @@
         const data = await response.json();
         render(data.view);
         showResult(data.ok, data.message);
+        showSteps(data.steps);
         return data;
       }
 
@@ -270,6 +345,7 @@
         const data = await response.json();
         render(data.view);
         showResult(true, data.message);
+        showSteps(data.steps);
       });
 
       document.querySelectorAll("[data-case]").forEach((button) => {

@@ -64,6 +64,18 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       ok: true,
       message: "The ledger was reset. Balances and deposits are empty.",
       view: session.reset(),
+      steps: [
+        {
+          title: "Page asked to reset the ledger",
+          detail: "The page posted a reset to the server.",
+          state: "done",
+        },
+        {
+          title: "Server replaced the in-memory ledger",
+          detail: "Balances and deposits were cleared. The page reads the empty balance back from the ledger.",
+          state: "done",
+        },
+      ],
     });
     return;
   }
