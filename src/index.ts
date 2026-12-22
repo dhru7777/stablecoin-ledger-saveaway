@@ -11,6 +11,8 @@ export {
 export {
   formatUnits,
   isOutsidePegBand,
+  MAX_PRICE_DIVERGENCE,
+  pricesDiverge,
   parseDecimalToUnits,
   PEG_MAX,
   PEG_MIN,

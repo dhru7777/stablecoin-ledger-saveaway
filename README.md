@@ -2,7 +2,7 @@
 
 SaveAway lets a person pick a purchase, fund a plan toward it, and buy the item after the plan is paid for. The live product funds that plan from a bank account into an FDIC-insured wallet. SaveAway could potentially plan developing USDC rails so a plan can also be funded from a crypto wallet or exchange.
 
-This repository is the ledger for that USDC path. It records a deposit against a plan, credits the USD value when the reported price is inside a 1% band around $1.00, and treats a transaction hash as the idempotency key. The test page calls this ledger. The ledger owns the rules.
+This repository is the ledger for that USDC path. It records a deposit against a plan, credits the USD value at the oracle price when the reported and oracle prices are inside a 1% band around $1.00 and agree with each other, and treats a transaction hash as the idempotency key. The test page calls this ledger. The ledger owns the rules.
 
 ## The problem
 
@@ -17,8 +17,8 @@ A third issue is arithmetic. Dollar amounts stored as JavaScript numbers pick up
 ## How this ledger approaches it
 
 - **One hash, one deposit.** The transaction hash is the idempotency key. A replay with the same plan, amount, and price returns the existing record. A replay that changes any of those fields is an error, and the balance stays put.
-- **Credit only inside the peg band.** A reported price below `0.99` or above `1.01` is stored as `FLAGGED`. Flagged deposits stay in the history and do not count toward `getBalance`. `0.99` and `1.01` are credited.
-- **USD value is amount times the reported price.** `100` USDC at `1.00` credits `$100`. The oracle price is fetched and stored on the record so a later policy can compare the two.
+- **Credit only inside the peg band.** A reported or oracle price below `0.99` or above `1.01`, or a gap of more than `0.005` between them, is stored as `FLAGGED`. Flagged deposits stay in the history and do not count toward `getBalance`. `0.99` and `1.01` are credited.
+- **USD value is amount times the oracle price.** `100` USDC at `1.00` credits `$100`. The price reported by the caller is only a cross-check, so a payload cannot set its own value.
 - **Integer base units.** USDC and USD use 6 decimals. Amounts and prices arrive as decimal strings. The ledger never uses floating-point math.
 - **Reject amounts that cannot fund a plan.** Zero and negative amounts are rejected. A hash that `ChainClient.isFinal` reports as not final is rejected and not stored.
 - **Price and chain checks are replaceable.** `PriceOracle` and `ChainClient` are constructor dependencies. The demo uses a fixed price and a dummy chain. Neither calls a network. A Chainlink feed or a real chain client can implement the same interfaces.
@@ -51,8 +51,11 @@ flowchart TD
   seen -->|Different plan, amount, or price| mismatch[Error, balance unchanged]
   seen -->|New hash| final{ChainClient says final?}
   final -->|No| rejectFinal[Reject and do not store]
-  final -->|Yes| price[Read oracle price and compute amount times reported price]
-  price --> peg{Reported price outside 0.99 to 1.01?}
+  final -->|Yes| price[Read oracle price]
+  price --> again{Hash stored while waiting?}
+  again -->|Yes| replay
+  again -->|Same hash, different fields| mismatch
+  again -->|No| peg{Either price off peg, or gap over 0.005?}
   peg -->|Yes| flag[Store as FLAGGED, do not add to balance]
   peg -->|No| credit[Store as CREDITED and add USD value to the plan balance]
 ```
@@ -63,8 +66,8 @@ flowchart TD
 
 | Incoming deposit | Result |
 |---|---|
-| New hash, amount greater than zero, price from `0.99` to `1.01`, transaction final | `CREDITED`. USD value is added to the plan |
-| New hash, price below `0.99` or above `1.01` | `FLAGGED`. Stored, balance unchanged |
+| New hash, amount greater than zero, both prices from `0.99` to `1.01` and within `0.005`, transaction final | `CREDITED`. USD value is added to the plan |
+| New hash, either price off peg, or gap over `0.005` | `FLAGGED`. Stored, balance unchanged |
 | Same hash, same plan, amount, and price | Existing record returned. Balance unchanged |
 | Same hash, different plan, amount, or price | Error. Balance unchanged |
 | Amount zero or negative | Rejected. Nothing stored |
@@ -116,8 +119,8 @@ A flagged deposit stays in the list. Submitting the same hash again does not add
 2. The ledger parses the amount and price into 6-decimal base units and rejects a missing field, a zero amount, or a negative amount.
 3. If that hash is already stored, the ledger compares plan, amount, and price. A match returns the existing record. A mismatch throws.
 4. For a new hash, `ChainClient.isFinal` must return true.
-5. `PriceOracle.getPrice` is stored on the record. USD value is `amount × reported price`.
-6. A reported price inside `0.99` to `1.01` is credited. A price outside that band is flagged and left out of the balance.
+5. `PriceOracle.getPrice` gives the price used for the USD value, `amount × oracle price`. The ledger then checks the hash again, in case another call stored it in the meantime.
+6. The deposit is credited if both prices are inside `0.99` to `1.01` and within `0.005` of each other. Otherwise it is flagged and left out of the balance.
 
 ## Plug in
 
@@ -147,7 +150,7 @@ ledger.getBalance("plan-a"); // 100_000_000n  ($100.000000)
 
 ## Rules
 
-- Price below `0.99` or above `1.01` → status `FLAGGED`. Flagged deposits are stored and do not count toward `getBalance`.
+- Reported or oracle price below `0.99` or above `1.01`, or a gap over `0.005` → status `FLAGGED`. Flagged deposits are stored and do not count toward `getBalance`.
 - `0.99` and `1.01` are accepted.
 - Same hash, same plan/amount/price → return the existing record, no extra credit.
 - Same hash, different plan, amount, or price → error.
@@ -158,7 +161,8 @@ ledger.getBalance("plan-a"); // 100_000_000n  ($100.000000)
 
 - One reported token, default `USDC`, 6 decimals.
 - Amounts and prices arrive as decimal strings so callers do not introduce float rounding.
-- Flagging uses the reported USD price against `$1.00`, as specified. The oracle price is fetched and stored on the record so a later policy can compare the two.
+- The brief's reported price is checked against `$1.00` as specified. The ledger also reads the oracle itself and uses that price for the value.
+- If the oracle call fails, nothing is stored and a retry can try again.
 - Balances are per plan and only include `CREDITED` deposits.
 - Idempotency is in-process and keyed only by transaction hash.
 - Money math truncates toward zero if a product is not an exact number of USD base units. The unit tests use amounts and prices that divide evenly.
@@ -168,6 +172,6 @@ ledger.getBalance("plan-a"); // 100_000_000n  ($100.000000)
 
 - **Real chains.** The brief asks for injectable interfaces and a dummy chain. Wiring Base RPC or confirmations would hide the ledger rules behind network setup.
 - **Persistence.** An in-memory map is enough to show credit, flag, and idempotency. A database would add schema and migration work without changing the rules under test.
-- **Concurrent duplicate webhooks.** Two in-flight `recordDeposit` calls with the same hash could both miss the map and both write. A production store would need a unique constraint or a lock. This take-home keeps the happy-path idempotency check and documents the race.
+- **Concurrency across processes.** Concurrent calls inside one process are handled by checking the hash again right before the write. With several servers or a database, this needs a unique constraint on the transfer (chain, hash, log index).
 - **The rest of SaveAway.** Plans, bank transfers, friend contributions, merchant delivery, and the Huntington wallet are the live product. This repository records a USDC deposit against a plan id.
 - **Production UI, HTTP API, and withdrawals.** The test page is only a reviewer harness around the in-memory ledger. There is no production API, persistence, or withdrawal flow.

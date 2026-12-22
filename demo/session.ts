@@ -135,14 +135,15 @@ function describeSuccess(
   }
   if (record.status === "FLAGGED") {
     return (
-      `Deposit flagged because the reported price ${record.reportedPriceUsd} is below 0.99 or above 1.01. ` +
+      `Deposit flagged: the reported price ${record.reportedPriceUsd} or oracle price ${record.oraclePriceUsd} ` +
+      `is below 0.99 or above 1.01, or the two differ by more than 0.005. ` +
       `It stays in the list and does not change the balance. ` +
       `Plan ${record.planId} balance is still $${balance}.`
     );
   }
   const credited = formatUnits(after - before, USD_DECIMALS);
   return (
-    `Deposit credited $${credited} for ${record.amount} at price ${record.reportedPriceUsd}. ` +
+    `Deposit credited $${credited} for ${record.amount} at oracle price ${record.oraclePriceUsd}. ` +
     `Plan ${record.planId} balance is $${balance}.`
   );
 }
